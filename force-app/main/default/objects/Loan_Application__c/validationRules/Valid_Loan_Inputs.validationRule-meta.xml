@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Valid_Loan_Inputs</fullName>
+    <active>true</active>
+    <description>Reject missing or out-of-range draft loan inputs, including non-UI record creation.</description>
+    <errorConditionFormula>OR(
+        ISBLANK(Applicant_Reference__c),
+        LEN(TRIM(Applicant_Reference__c)) = 0,
+        ISBLANK(Loan_Amount__c),
+        Loan_Amount__c &lt; 0.01,
+        Loan_Amount__c &gt; 1000000000,
+        ISBLANK(Annual_Rate__c),
+        Annual_Rate__c &lt; 0,
+        Annual_Rate__c &gt; 100,
+        ISBLANK(Term_Months__c),
+        Term_Months__c &lt; 1,
+        Term_Months__c &gt; 360,
+        ISBLANK(TEXT(Stage__c))
+    )</errorConditionFormula>
+    <errorMessage>Enter a fictional applicant reference, amount from 0.01 to 1 billion, rate from 0 to 100, term from 1 to 360 months, and stage.</errorMessage>
+</ValidationRule>

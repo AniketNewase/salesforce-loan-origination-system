@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Applicant_Reference__c</fullName>
+    <description>Use a fictional reference such as DEMO-001; do not enter identification or financial account numbers.</description>
+    <label>Applicant Reference</label>
+    <length>80</length>
+    <type>Text</type>
+</CustomField>
