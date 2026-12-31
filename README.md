@@ -73,7 +73,7 @@ Deployment and Apex tests have not yet been executed in an authenticated Salesfo
 1. **Foundation:** Draft creation, payment estimator, validation and initial tests (source implemented; org verification pending).
 2. **Workflow:** Screen Flow for guided submission and human review, stage transition controls and approval history.
 3. **Frontend:** Record dashboard, searchable list and status tracking.
-4. **Integration:** Mock REST API integration and callout test classes.
+4. **Integration:** Read-only mock document catalog adapter and callout test classes ([contract and setup](docs/mock-document-catalog.md)); org verification pending. No actual document verification is performed.
 5. **Delivery:** CI checks, automated deployment validation and additional negative security tests.
 
 Portfolio learning project with AI-assisted development. Review, deploy and explain each feature before using it in an interview.

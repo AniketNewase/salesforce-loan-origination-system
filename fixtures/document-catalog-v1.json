@@ -1,0 +1,8 @@
+{
+  "version": "1",
+  "requiredDocuments": [
+    "DEMO_ID",
+    "DEMO_ADDRESS",
+    "DEMO_INCOME"
+  ]
+}
