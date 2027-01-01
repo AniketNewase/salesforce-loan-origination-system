@@ -1,41 +1,106 @@
 #!/usr/bin/env python3
-"""Offline smoke checks; this is not a Salesforce compiler or schema validator."""
+"""Offline smoke checks; not a Salesforce compiler, schema or runtime validator."""
 import json
 from pathlib import Path
+import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "force-app/main/default"
 NS = {"m": "http://soap.sforce.com/2006/04/metadata"}
 
-project = json.loads((ROOT / "sfdx-project.json").read_text())
-assert project["packageDirectories"][0]["path"] == "force-app"
-json.loads((ROOT / "config/project-scratch-def.json").read_text())
 
-metadata = sorted(SOURCE.rglob("*.xml"))
-assert metadata, "Metadata files missing"
-for file in metadata:
-    ET.parse(file)
+class ValidationError(Exception):
+    pass
 
-for cls in (SOURCE / "classes").glob("*.cls"):
-    assert cls.with_suffix(".cls-meta.xml").is_file(), f"Missing metadata for {cls.name}"
 
-for bundle in (SOURCE / "lwc").iterdir():
-    assert all((bundle / (bundle.name + ext)).is_file()
-               for ext in (".html", ".js", ".js-meta.xml")), f"Incomplete LWC {bundle.name}"
+def require(condition, message):
+    # Unlike assert, checks cannot disappear when Python is run with -O.
+    if not condition:
+        raise ValidationError(message)
 
-objects = SOURCE / "objects" / "Loan_Application__c"
-expected_fields = {"Applicant_Reference__c", "Loan_Amount__c", "Annual_Rate__c",
-                   "Term_Months__c", "Stage__c"}
-actual_fields = {ET.parse(p).getroot().findtext("m:fullName", namespaces=NS)
-                 for p in (objects / "fields").glob("*.xml")}
-assert expected_fields == actual_fields, "Unexpected data model"
-obj = ET.parse(objects / "Loan_Application__c.object-meta.xml").getroot()
-assert obj.findtext("m:sharingModel", namespaces=NS) == "Private"
-permissions = ET.parse(SOURCE / "permissionsets/LOS_Portfolio_User.permissionset-meta.xml").getroot()
-granted_fields = {p.findtext("m:field", namespaces=NS).split(".")[-1]
-                  for p in permissions.findall("m:fieldPermissions", NS)}
-assert granted_fields == expected_fields
-controller = (SOURCE / "classes/LoanApplicationController.cls").read_text()
-assert "insert as user" in controller and "with sharing" in controller
-print(f"PASS: {len(metadata)} metadata XML files parsed; JSON, class pairs, LWC bundles, data model, and security smoke checks passed.")
+
+def validate(root):
+    source = root / "force-app/main/default"
+    project = json.loads((root / "sfdx-project.json").read_text(encoding="utf-8"))
+    packages = project.get("packageDirectories", [])
+    require(bool(packages) and packages[0].get("path") == "force-app",
+            "Expected force-app package directory")
+    json.loads((root / "config/project-scratch-def.json").read_text(encoding="utf-8"))
+
+    metadata = sorted(source.rglob("*.xml"))
+    require(bool(metadata), "Metadata files missing")
+    for file in metadata:
+        ET.parse(file)
+
+    classes = source / "classes"
+    class_files = list(classes.glob("*.cls"))
+    require(bool(class_files), "Apex source files missing")
+    for cls in class_files:
+        require(cls.with_suffix(".cls-meta.xml").is_file(), f"Missing metadata for {cls.name}")
+    for meta in classes.glob("*.cls-meta.xml"):
+        require(meta.with_name(meta.name.removesuffix("-meta.xml")).is_file(),
+                f"Missing Apex source for {meta.name}")
+
+    bundles = [p for p in (source / "lwc").iterdir() if p.is_dir()]
+    require(any(bundle.name == "loanApplicationForm" for bundle in bundles),
+            "Missing loanApplicationForm LWC")
+    for bundle in bundles:
+        require(all((bundle / (bundle.name + ext)).is_file()
+                    for ext in (".html", ".js", ".js-meta.xml")),
+                f"Incomplete LWC {bundle.name}")
+
+    objects = source / "objects" / "Loan_Application__c"
+    expected_fields = {"Applicant_Reference__c", "Loan_Amount__c", "Annual_Rate__c",
+                       "Term_Months__c", "Stage__c"}
+    actual_fields = {ET.parse(p).getroot().findtext("m:fullName", namespaces=NS)
+                     for p in (objects / "fields").glob("*.xml")}
+    require(expected_fields == actual_fields, "Unexpected data model")
+    obj = ET.parse(objects / "Loan_Application__c.object-meta.xml").getroot()
+    require(obj.findtext("m:sharingModel", namespaces=NS) == "Private",
+            "Loan Application sharing must remain Private")
+
+    permissions = ET.parse(source / "permissionsets/LOS_Portfolio_User.permissionset-meta.xml").getroot()
+    fields = permissions.findall("m:fieldPermissions", NS)
+    granted_fields = {p.findtext("m:field", namespaces=NS) for p in fields}
+    require(granted_fields == {"Loan_Application__c." + field for field in expected_fields}
+            and len(fields) == len(expected_fields), "Unexpected permission-set field grants")
+    require(all(p.findtext("m:readable", namespaces=NS) == "true"
+                and p.findtext("m:editable", namespaces=NS) == "true" for p in fields),
+            "Draft input fields must be readable and editable")
+
+    object_permissions = permissions.findall("m:objectPermissions", NS)
+    require(len(object_permissions) == 1, "Expected one object permission grant")
+    grant = object_permissions[0]
+    require(grant.findtext("m:object", namespaces=NS) == "Loan_Application__c",
+            "Unexpected object permission grant")
+    for permission in ("allowCreate", "allowRead"):
+        require(grant.findtext("m:" + permission, namespaces=NS) == "true",
+                f"Required permission missing: {permission}")
+    for permission in ("allowDelete", "allowEdit", "modifyAllRecords", "viewAllRecords"):
+        require(grant.findtext("m:" + permission, namespaces=NS) == "false",
+                f"Unexpected elevated permission: {permission}")
+
+    class_grants = permissions.findall("m:classAccesses", NS)
+    require(len(class_grants) == 1
+            and class_grants[0].findtext("m:apexClass", namespaces=NS) == "LoanApplicationController"
+            and class_grants[0].findtext("m:enabled", namespaces=NS) == "true",
+            "Unexpected Apex class grants")
+
+    controller = (classes / "LoanApplicationController.cls").read_text(encoding="utf-8")
+    require("insert as user" in controller and "with sharing" in controller,
+            "Controller security smoke-check pattern missing")
+    return len(metadata)
+
+
+def main():
+    try:
+        count = validate(ROOT)
+    except (ValidationError, OSError, ValueError, ET.ParseError) as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    print(f"PASS: {count} metadata XML files parsed; JSON, class pairs, LWC bundles, data model, and permission-set smoke checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
