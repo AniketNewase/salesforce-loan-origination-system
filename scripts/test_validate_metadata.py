@@ -84,6 +84,27 @@ class ValidationCliTests(unittest.TestCase):
                      "<modifyAllRecords>true</modifyAllRecords>")
         self.assert_failure("Unexpected elevated permission: modifyAllRecords", optimized=True)
 
+    def test_unreviewed_system_permission(self):
+        self.replace(PERMISSION, "</PermissionSet>",
+                     "<userPermissions><enabled>true</enabled><name>ModifyAllData</name>"
+                     "</userPermissions></PermissionSet>")
+        self.assert_failure("Unexpected permission-set entry", optimized=True)
+
+    def test_unreviewed_object_permission(self):
+        self.replace(PERMISSION, "</objectPermissions>",
+                     "<viewAllFields>true</viewAllFields></objectPermissions>")
+        self.assert_failure("Unexpected or duplicate objectPermissions properties")
+
+    def test_duplicate_object_permission(self):
+        self.replace(PERMISSION, "</objectPermissions>",
+                     "<allowEdit>true</allowEdit></objectPermissions>")
+        self.assert_failure("Unexpected or duplicate objectPermissions properties")
+
+    def test_duplicate_field_permission_property(self):
+        self.replace(PERMISSION, "</fieldPermissions>",
+                     "<readable>false</readable></fieldPermissions>")
+        self.assert_failure("Unexpected or duplicate fieldPermissions properties")
+
     def test_wrong_object_field_grant(self):
         self.replace(PERMISSION, "Loan_Application__c.Applicant_Reference__c",
                      "Other__c.Applicant_Reference__c")

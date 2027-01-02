@@ -19,6 +19,31 @@ def require(condition, message):
         raise ValidationError(message)
 
 
+def validate_permission_shape(permissions):
+    """Pin the demo permission set to its reviewed grant structure."""
+    prefix = "{" + NS["m"] + "}"
+    require(permissions.tag == prefix + "PermissionSet", "Unexpected permission-set root")
+    groups = {
+        "classAccesses": {"apexClass", "enabled"},
+        "fieldPermissions": {"editable", "field", "readable"},
+        "objectPermissions": {"allowCreate", "allowDelete", "allowEdit", "allowRead",
+                              "modifyAllRecords", "object", "viewAllRecords"},
+    }
+    metadata = {"description", "hasActivationRequired", "label"}
+    allowed = {prefix + name for name in set(groups) | metadata}
+    for child in permissions:
+        require(child.tag in allowed, f"Unexpected permission-set entry: {child.tag}")
+        name = child.tag.removeprefix(prefix)
+        if name in groups:
+            expected = {prefix + key for key in groups[name]}
+            tags = [entry.tag for entry in child]
+            require(set(tags) == expected and len(tags) == len(expected),
+                    f"Unexpected or duplicate {name} properties")
+        else:
+            require(len(permissions.findall(child.tag)) == 1 and len(child) == 0,
+                    f"Unexpected or duplicate permission metadata: {name}")
+
+
 def validate(root):
     source = root / "force-app/main/default"
     project = json.loads((root / "sfdx-project.json").read_text(encoding="utf-8"))
@@ -60,6 +85,7 @@ def validate(root):
             "Loan Application sharing must remain Private")
 
     permissions = ET.parse(source / "permissionsets/LOS_Portfolio_User.permissionset-meta.xml").getroot()
+    validate_permission_shape(permissions)
     fields = permissions.findall("m:fieldPermissions", NS)
     granted_fields = {p.findtext("m:field", namespaces=NS) for p in fields}
     require(granted_fields == {"Loan_Application__c." + field for field in expected_fields}
